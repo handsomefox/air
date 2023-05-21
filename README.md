@@ -14,5 +14,7 @@ Current progress
 - [ ] Hub code
 - [ ] Automatic handshake between devices and the hub
 - [ ] Authentication
+- [ ] Device - Admin panel (?)
+- [ ] Hub - Admin panel: Configuration, Auth Token Generation, Password management, See Connected Devices, Configure connected devices, etc.
 - [ ] Docker Container running multiple devices that are exposed to the hub (?)
 - [ ] UI code
