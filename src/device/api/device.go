@@ -11,6 +11,10 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+const (
+	UpdateInterval = time.Second * 1
+)
+
 type EmulatedDevice struct {
 	src        rand.Source
 	rng        *rand.Rand
@@ -25,7 +29,7 @@ func NewEmulatedDevice(c ServerConfiguration, quitc <-chan struct{}) (*EmulatedD
 	dev := &EmulatedDevice{
 		src:        src,
 		rng:        rand.New(src),
-		lastUpdate: time.Time{},
+		lastUpdate: time.Now(),
 		mu:         sync.RWMutex{},
 		data:       types.Device{},
 	}
@@ -49,16 +53,12 @@ func (device *EmulatedDevice) emulate(quitc <-chan struct{}) {
 
 			device.mu.RLock()
 			config := device.data.Configuration
+			status := device.data.Status
 			device.mu.RUnlock()
 
 			if !config.IsEnabled {
 				continue
 			}
-
-			device.mu.RLock()
-			status := device.data.Status
-			device.mu.RUnlock()
-
 			if config.IsMonitoringCarbonMonoxide {
 				// 1 min = 0.5mg/m3 AGQ (normal, higher = bad)
 				if status.CarbonMonoxide == 0 {
@@ -108,12 +108,12 @@ func (device *EmulatedDevice) emulate(quitc <-chan struct{}) {
 	}
 }
 
-func (device *EmulatedDevice) DeviceConfigurationFilename() string {
+func (device *EmulatedDevice) ConfigurationFilename() string {
 	return "device_configuration.json"
 }
 
 func (device *EmulatedDevice) LoadConfiguration(c ServerConfiguration) error {
-	config, err := os.ReadFile(device.DeviceConfigurationFilename())
+	config, err := os.ReadFile(device.ConfigurationFilename())
 	device.mu.Lock()
 	defer device.mu.Unlock()
 	if err != nil {
@@ -125,12 +125,12 @@ func (device *EmulatedDevice) LoadConfiguration(c ServerConfiguration) error {
 		if err := json.Unmarshal(config, &device.data); err != nil {
 			return err
 		}
-		log.Info().Str("filename", device.DeviceConfigurationFilename()).Msg("loaded configuration from the file")
+		log.Info().Str("filename", device.ConfigurationFilename()).Msg("loaded configuration from the file")
 	}
 	return nil
 }
 
-func (device *EmulatedDevice) SaveCurrentConfiguration() error {
+func (device *EmulatedDevice) SaveConfiguration() error {
 	device.mu.RLock()
 	data, err := json.Marshal(device.data)
 	device.mu.RUnlock()
@@ -138,16 +138,15 @@ func (device *EmulatedDevice) SaveCurrentConfiguration() error {
 		return err
 	}
 
-	f, err := os.Create(device.DeviceConfigurationFilename())
+	f, err := os.Create(device.ConfigurationFilename())
 	if err != nil {
 		return err
 	}
 
-	n, err := f.Write(data)
+	_, err = f.Write(data)
 	if err != nil {
 		return err
 	}
-	log.Info().Int("written_bytes", n).Msg("written configuration")
 
 	return nil
 }
@@ -156,4 +155,8 @@ func (device *EmulatedDevice) LastUpdateTime() time.Time {
 	device.mu.RLock()
 	defer device.mu.RUnlock()
 	return device.lastUpdate
+}
+
+func (device *EmulatedDevice) UpdateInterval() time.Duration {
+	return UpdateInterval
 }

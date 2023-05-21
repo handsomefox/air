@@ -12,14 +12,16 @@ import (
 	"github.com/sethvargo/go-envconfig"
 )
 
+// @title Air Monitoring Device API
+// @version 0.1
+// @host localhost:3000
+// @BasePath /api/device
 func main() {
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr})
-	log.Logger = log.Logger.Level(zerolog.DebugLevel)
-
+	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr}).Level(zerolog.DebugLevel)
 	ctx := context.Background()
 	var c api.ServerConfiguration
 
-	if err := godotenv.Load(".env.device.development"); err != nil {
+	if err := godotenv.Load(".devenv"); err != nil {
 		log.Err(err).Send()
 	}
 
@@ -58,7 +60,7 @@ func main() {
 		log.Err(err).Msg("failed to serve")
 		return
 	case sig := <-sigs:
-		if err := device.SaveCurrentConfiguration(); err != nil {
+		if err := device.SaveConfiguration(); err != nil {
 			log.Err(err).Send()
 		}
 		quitc <- struct{}{}
