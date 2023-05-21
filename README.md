@@ -4,7 +4,7 @@ This is a theoretical system used for monitoring air quality index / air status 
 
 Air is a system consisting of three main components:
 
-1. Device Emulation - a component that emulates a device equipped with various sensors that are used for monitoring the air status and exposes and API to request the data device collects. The routing can be found in DEVICE_ROUTES.md
+1. Device Emulation - a component that emulates a device equipped with various sensors that are used for monitoring the air status and exposes and API to request the data device collects. The Device API has swagger endoint (/swagger/) and an auto-generated OpenAPI spec.
 2. Hub - a component that represents centralized hub used for data aggregation from any amount of sensors, storing it inside a database (currently planning to use SQLite) and exposing an API allowing to get the data and various statistics about the air.
 3. UI - A Cross-Platform GUI application written using Flutter and Dart that allows a comfortable interaction with the Hub API.
 
