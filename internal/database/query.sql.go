@@ -157,6 +157,149 @@ func (q *Queries) GetAirDataPointsByUUID(ctx context.Context, airDeviceUuid stri
 	return items, nil
 }
 
+const getAllDevices = `-- name: GetAllDevices :many
+SELECT device_uuid,
+    device_name,
+    device_room_name,
+    device_is_monitoring_pm,
+    device_is_monitoring_no2,
+    device_is_monitoring_o3,
+    device_is_monitoring_so2,
+    device_is_monitoring_co
+FROM devices
+`
+
+func (q *Queries) GetAllDevices(ctx context.Context) ([]Device, error) {
+	rows, err := q.db.QueryContext(ctx, getAllDevices)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Device
+	for rows.Next() {
+		var i Device
+		if err := rows.Scan(
+			&i.DeviceUuid,
+			&i.DeviceName,
+			&i.DeviceRoomName,
+			&i.DeviceIsMonitoringPm,
+			&i.DeviceIsMonitoringNo2,
+			&i.DeviceIsMonitoringO3,
+			&i.DeviceIsMonitoringSo2,
+			&i.DeviceIsMonitoringCo,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getAvgAirDataPointsByUUID = `-- name: GetAvgAirDataPointsByUUID :one
+SELECT AVG(air_particulate_matter) as air_particulate_matter_average,
+    AVG(air_nitrogen_dioxide) as air_nitrogen_dioxide_average,
+    AVG(air_ozone) as air_ozone_average,
+    AVG(air_sulfur_dioxide) as air_sulfur_dioxide_average,
+    AVG(air_carbon_monoxide) as air_carbon_monoxide_average
+FROM air
+WHERE air_device_uuid = ?
+`
+
+type GetAvgAirDataPointsByUUIDRow struct {
+	AirParticulateMatterAverage sql.NullFloat64 `json:"air_particulate_matter_average"`
+	AirNitrogenDioxideAverage   sql.NullFloat64 `json:"air_nitrogen_dioxide_average"`
+	AirOzoneAverage             sql.NullFloat64 `json:"air_ozone_average"`
+	AirSulfurDioxideAverage     sql.NullFloat64 `json:"air_sulfur_dioxide_average"`
+	AirCarbonMonoxideAverage    sql.NullFloat64 `json:"air_carbon_monoxide_average"`
+}
+
+func (q *Queries) GetAvgAirDataPointsByUUID(ctx context.Context, airDeviceUuid string) (GetAvgAirDataPointsByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getAvgAirDataPointsByUUID, airDeviceUuid)
+	var i GetAvgAirDataPointsByUUIDRow
+	err := row.Scan(
+		&i.AirParticulateMatterAverage,
+		&i.AirNitrogenDioxideAverage,
+		&i.AirOzoneAverage,
+		&i.AirSulfurDioxideAverage,
+		&i.AirCarbonMonoxideAverage,
+	)
+	return i, err
+}
+
+const getAvgAirQualityIndexByUUID = `-- name: GetAvgAirQualityIndexByUUID :one
+;
+SELECT AVG(air_particulate_matter) * 60 * 24 as particulate_matter_ug_m3_at_24_hours,
+    AVG(air_nitrogen_dioxide) * 60 as nitrogen_dioxide_ppb_at_1_hour,
+    AVG(air_ozone) * 60 * 24 * 60 * 8 / 1000 as ozone_ppm_at_8_hours,
+    AVG(air_sulfur_dioxide) * 60 as sulfur_dioxide_ppb_at_1_hour,
+    AVG(air_carbon_monoxide) * 60 * 8 / 1000 as carbon_monoxide_ppm_at_8_hours
+FROM air
+WHERE air_device_uuid = ?
+`
+
+type GetAvgAirQualityIndexByUUIDRow struct {
+	ParticulateMatterUgM3At24Hours int64 `json:"particulate_matter_ug_m3_at_24_hours"`
+	NitrogenDioxidePpbAt1Hour      int64 `json:"nitrogen_dioxide_ppb_at_1_hour"`
+	OzonePpmAt8Hours               int64 `json:"ozone_ppm_at_8_hours"`
+	SulfurDioxidePpbAt1Hour        int64 `json:"sulfur_dioxide_ppb_at_1_hour"`
+	CarbonMonoxidePpmAt8Hours      int64 `json:"carbon_monoxide_ppm_at_8_hours"`
+}
+
+func (q *Queries) GetAvgAirQualityIndexByUUID(ctx context.Context, airDeviceUuid string) (GetAvgAirQualityIndexByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getAvgAirQualityIndexByUUID, airDeviceUuid)
+	var i GetAvgAirQualityIndexByUUIDRow
+	err := row.Scan(
+		&i.ParticulateMatterUgM3At24Hours,
+		&i.NitrogenDioxidePpbAt1Hour,
+		&i.OzonePpmAt8Hours,
+		&i.SulfurDioxidePpbAt1Hour,
+		&i.CarbonMonoxidePpmAt8Hours,
+	)
+	return i, err
+}
+
+const getCurrentAirQualityIndexByUUID = `-- name: GetCurrentAirQualityIndexByUUID :one
+SELECT air_particulate_matter * 60 * 24 as particulate_matter_ug_m3_at_24_hours,
+    air_nitrogen_dioxide * 60 as nitrogen_dioxide_ppb_at_1_hour,
+    air_ozone * 60 * 24 * 60 * 8 / 1000 as ozone_ppm_at_8_hours,
+    air_sulfur_dioxide * 60 as sulfur_dioxide_ppb_at_1_hour,
+    air_carbon_monoxide * 60 * 8 / 1000 as carbon_monoxide_ppm_at_8_hours,
+    air_timestamp
+FROM air
+WHERE air_device_uuid = ?
+ORDER BY column DESC
+LIMIT 1
+`
+
+type GetCurrentAirQualityIndexByUUIDRow struct {
+	ParticulateMatterUgM3At24Hours int64  `json:"particulate_matter_ug_m3_at_24_hours"`
+	NitrogenDioxidePpbAt1Hour      int64  `json:"nitrogen_dioxide_ppb_at_1_hour"`
+	OzonePpmAt8Hours               int64  `json:"ozone_ppm_at_8_hours"`
+	SulfurDioxidePpbAt1Hour        int64  `json:"sulfur_dioxide_ppb_at_1_hour"`
+	CarbonMonoxidePpmAt8Hours      int64  `json:"carbon_monoxide_ppm_at_8_hours"`
+	AirTimestamp                   string `json:"air_timestamp"`
+}
+
+func (q *Queries) GetCurrentAirQualityIndexByUUID(ctx context.Context, airDeviceUuid string) (GetCurrentAirQualityIndexByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentAirQualityIndexByUUID, airDeviceUuid)
+	var i GetCurrentAirQualityIndexByUUIDRow
+	err := row.Scan(
+		&i.ParticulateMatterUgM3At24Hours,
+		&i.NitrogenDioxidePpbAt1Hour,
+		&i.OzonePpmAt8Hours,
+		&i.SulfurDioxidePpbAt1Hour,
+		&i.CarbonMonoxidePpmAt8Hours,
+		&i.AirTimestamp,
+	)
+	return i, err
+}
+
 const getDeviceByUUID = `-- name: GetDeviceByUUID :one
 SELECT device_uuid,
     device_name,
@@ -186,6 +329,263 @@ func (q *Queries) GetDeviceByUUID(ctx context.Context, deviceUuid string) (Devic
 	return i, err
 }
 
+const getInDateRangeAirDataPointsByUUID = `-- name: GetInDateRangeAirDataPointsByUUID :many
+SELECT air_particulate_matter,
+    air_nitrogen_dioxide,
+    air_ozone,
+    air_sulfur_dioxide,
+    air_carbon_monoxide,
+    air_timestamp
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeAirDataPointsByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+type GetInDateRangeAirDataPointsByUUIDRow struct {
+	AirParticulateMatter float64 `json:"air_particulate_matter"`
+	AirNitrogenDioxide   float64 `json:"air_nitrogen_dioxide"`
+	AirOzone             float64 `json:"air_ozone"`
+	AirSulfurDioxide     float64 `json:"air_sulfur_dioxide"`
+	AirCarbonMonoxide    float64 `json:"air_carbon_monoxide"`
+	AirTimestamp         string  `json:"air_timestamp"`
+}
+
+func (q *Queries) GetInDateRangeAirDataPointsByUUID(ctx context.Context, arg GetInDateRangeAirDataPointsByUUIDParams) ([]GetInDateRangeAirDataPointsByUUIDRow, error) {
+	rows, err := q.db.QueryContext(ctx, getInDateRangeAirDataPointsByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetInDateRangeAirDataPointsByUUIDRow
+	for rows.Next() {
+		var i GetInDateRangeAirDataPointsByUUIDRow
+		if err := rows.Scan(
+			&i.AirParticulateMatter,
+			&i.AirNitrogenDioxide,
+			&i.AirOzone,
+			&i.AirSulfurDioxide,
+			&i.AirCarbonMonoxide,
+			&i.AirTimestamp,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getInDateRangeAvgAirDataPointsByUUID = `-- name: GetInDateRangeAvgAirDataPointsByUUID :one
+SELECT AVG(air_particulate_matter) as air_particulate_matter_average,
+    AVG(air_nitrogen_dioxide) as air_nitrogen_dioxide_average,
+    AVG(air_ozone) as air_ozone_average,
+    AVG(air_sulfur_dioxide) as air_sulfur_dioxide_average,
+    AVG(air_carbon_monoxide) as air_carbon_monoxide_average
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeAvgAirDataPointsByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+type GetInDateRangeAvgAirDataPointsByUUIDRow struct {
+	AirParticulateMatterAverage sql.NullFloat64 `json:"air_particulate_matter_average"`
+	AirNitrogenDioxideAverage   sql.NullFloat64 `json:"air_nitrogen_dioxide_average"`
+	AirOzoneAverage             sql.NullFloat64 `json:"air_ozone_average"`
+	AirSulfurDioxideAverage     sql.NullFloat64 `json:"air_sulfur_dioxide_average"`
+	AirCarbonMonoxideAverage    sql.NullFloat64 `json:"air_carbon_monoxide_average"`
+}
+
+func (q *Queries) GetInDateRangeAvgAirDataPointsByUUID(ctx context.Context, arg GetInDateRangeAvgAirDataPointsByUUIDParams) (GetInDateRangeAvgAirDataPointsByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getInDateRangeAvgAirDataPointsByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	var i GetInDateRangeAvgAirDataPointsByUUIDRow
+	err := row.Scan(
+		&i.AirParticulateMatterAverage,
+		&i.AirNitrogenDioxideAverage,
+		&i.AirOzoneAverage,
+		&i.AirSulfurDioxideAverage,
+		&i.AirCarbonMonoxideAverage,
+	)
+	return i, err
+}
+
+const getInDateRangeSumCOByUUID = `-- name: GetInDateRangeSumCOByUUID :one
+SELECT SUM(air_carbon_monoxide) as air_carbon_monoxide_sum
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeSumCOByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+func (q *Queries) GetInDateRangeSumCOByUUID(ctx context.Context, arg GetInDateRangeSumCOByUUIDParams) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getInDateRangeSumCOByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	var air_carbon_monoxide_sum sql.NullFloat64
+	err := row.Scan(&air_carbon_monoxide_sum)
+	return air_carbon_monoxide_sum, err
+}
+
+const getInDateRangeSumNO2ByUUID = `-- name: GetInDateRangeSumNO2ByUUID :one
+SELECT SUM(air_nitrogen_dioxide) as air_nitrogen_dioxide_sum
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeSumNO2ByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+func (q *Queries) GetInDateRangeSumNO2ByUUID(ctx context.Context, arg GetInDateRangeSumNO2ByUUIDParams) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getInDateRangeSumNO2ByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	var air_nitrogen_dioxide_sum sql.NullFloat64
+	err := row.Scan(&air_nitrogen_dioxide_sum)
+	return air_nitrogen_dioxide_sum, err
+}
+
+const getInDateRangeSumO3ByUUID = `-- name: GetInDateRangeSumO3ByUUID :one
+SELECT SUM(air_ozone) as air_ozone_sum
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeSumO3ByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+func (q *Queries) GetInDateRangeSumO3ByUUID(ctx context.Context, arg GetInDateRangeSumO3ByUUIDParams) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getInDateRangeSumO3ByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	var air_ozone_sum sql.NullFloat64
+	err := row.Scan(&air_ozone_sum)
+	return air_ozone_sum, err
+}
+
+const getInDateRangeSumPMByUUID = `-- name: GetInDateRangeSumPMByUUID :one
+SELECT SUM(air_particulate_matter) as air_particulate_matter_sum
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeSumPMByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+func (q *Queries) GetInDateRangeSumPMByUUID(ctx context.Context, arg GetInDateRangeSumPMByUUIDParams) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getInDateRangeSumPMByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	var air_particulate_matter_sum sql.NullFloat64
+	err := row.Scan(&air_particulate_matter_sum)
+	return air_particulate_matter_sum, err
+}
+
+const getInDateRangeSumSO2ByUUID = `-- name: GetInDateRangeSumSO2ByUUID :one
+SELECT SUM(air_sulfur_dioxide) as air_sulfur_dioxide_sum
+FROM air
+WHERE air_device_uuid = ?
+    AND air_timestamp BETWEEN DATE(?) AND DATE(?)
+`
+
+type GetInDateRangeSumSO2ByUUIDParams struct {
+	AirDeviceUuid string      `json:"air_device_uuid"`
+	Date          interface{} `json:"date"`
+	Date_2        interface{} `json:"date_2"`
+}
+
+func (q *Queries) GetInDateRangeSumSO2ByUUID(ctx context.Context, arg GetInDateRangeSumSO2ByUUIDParams) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getInDateRangeSumSO2ByUUID, arg.AirDeviceUuid, arg.Date, arg.Date_2)
+	var air_sulfur_dioxide_sum sql.NullFloat64
+	err := row.Scan(&air_sulfur_dioxide_sum)
+	return air_sulfur_dioxide_sum, err
+}
+
+const getMaxAirQualityIndexByUUID = `-- name: GetMaxAirQualityIndexByUUID :one
+SELECT MAX(air_particulate_matter) * 60 * 24 as particulate_matter_ug_m3_at_24_hours,
+    MAX(air_nitrogen_dioxide) * 60 as nitrogen_dioxide_ppb_at_1_hour,
+    MAX(air_ozone) * 60 * 24 * 60 * 8 / 1000 as ozone_ppm_at_8_hours,
+    MAX(air_sulfur_dioxide) * 60 as sulfur_dioxide_ppb_at_1_hour,
+    MAX(air_carbon_monoxide) * 60 * 8 / 1000 as carbon_monoxide_ppm_at_8_hours
+FROM air
+WHERE air_device_uuid = ?
+`
+
+type GetMaxAirQualityIndexByUUIDRow struct {
+	ParticulateMatterUgM3At24Hours int64 `json:"particulate_matter_ug_m3_at_24_hours"`
+	NitrogenDioxidePpbAt1Hour      int64 `json:"nitrogen_dioxide_ppb_at_1_hour"`
+	OzonePpmAt8Hours               int64 `json:"ozone_ppm_at_8_hours"`
+	SulfurDioxidePpbAt1Hour        int64 `json:"sulfur_dioxide_ppb_at_1_hour"`
+	CarbonMonoxidePpmAt8Hours      int64 `json:"carbon_monoxide_ppm_at_8_hours"`
+}
+
+func (q *Queries) GetMaxAirQualityIndexByUUID(ctx context.Context, airDeviceUuid string) (GetMaxAirQualityIndexByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getMaxAirQualityIndexByUUID, airDeviceUuid)
+	var i GetMaxAirQualityIndexByUUIDRow
+	err := row.Scan(
+		&i.ParticulateMatterUgM3At24Hours,
+		&i.NitrogenDioxidePpbAt1Hour,
+		&i.OzonePpmAt8Hours,
+		&i.SulfurDioxidePpbAt1Hour,
+		&i.CarbonMonoxidePpmAt8Hours,
+	)
+	return i, err
+}
+
+const getMinAirQualityIndexByUUID = `-- name: GetMinAirQualityIndexByUUID :one
+SELECT MIN(air_particulate_matter) * 60 * 24 as particulate_matter_ug_m3_at_24_hours,
+    MIN(air_nitrogen_dioxide) * 60 as nitrogen_dioxide_ppb_at_1_hour,
+    MIN(air_ozone) * 60 * 24 * 60 * 8 / 1000 as ozone_ppm_at_8_hours,
+    MIN(air_sulfur_dioxide) * 60 as sulfur_dioxide_ppb_at_1_hour,
+    MIN(air_carbon_monoxide) * 60 * 8 / 1000 as carbon_monoxide_ppm_at_8_hours
+FROM air
+WHERE air_device_uuid = ?
+`
+
+type GetMinAirQualityIndexByUUIDRow struct {
+	ParticulateMatterUgM3At24Hours int64 `json:"particulate_matter_ug_m3_at_24_hours"`
+	NitrogenDioxidePpbAt1Hour      int64 `json:"nitrogen_dioxide_ppb_at_1_hour"`
+	OzonePpmAt8Hours               int64 `json:"ozone_ppm_at_8_hours"`
+	SulfurDioxidePpbAt1Hour        int64 `json:"sulfur_dioxide_ppb_at_1_hour"`
+	CarbonMonoxidePpmAt8Hours      int64 `json:"carbon_monoxide_ppm_at_8_hours"`
+}
+
+func (q *Queries) GetMinAirQualityIndexByUUID(ctx context.Context, airDeviceUuid string) (GetMinAirQualityIndexByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getMinAirQualityIndexByUUID, airDeviceUuid)
+	var i GetMinAirQualityIndexByUUIDRow
+	err := row.Scan(
+		&i.ParticulateMatterUgM3At24Hours,
+		&i.NitrogenDioxidePpbAt1Hour,
+		&i.OzonePpmAt8Hours,
+		&i.SulfurDioxidePpbAt1Hour,
+		&i.CarbonMonoxidePpmAt8Hours,
+	)
+	return i, err
+}
+
 const getPhoneByMAC = `-- name: GetPhoneByMAC :one
 SELECT phone_mac_address,
     phone_access_token
@@ -198,6 +598,71 @@ func (q *Queries) GetPhoneByMAC(ctx context.Context, phoneMacAddress string) (Ph
 	var i Phone
 	err := row.Scan(&i.PhoneMacAddress, &i.PhoneAccessToken)
 	return i, err
+}
+
+const getSumCOByUUID = `-- name: GetSumCOByUUID :one
+SELECT SUM(air_carbon_monoxide) as air_carbon_monoxide_sum
+FROM air
+WHERE air_device_uuid = ?
+`
+
+func (q *Queries) GetSumCOByUUID(ctx context.Context, airDeviceUuid string) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getSumCOByUUID, airDeviceUuid)
+	var air_carbon_monoxide_sum sql.NullFloat64
+	err := row.Scan(&air_carbon_monoxide_sum)
+	return air_carbon_monoxide_sum, err
+}
+
+const getSumNO2ByUUID = `-- name: GetSumNO2ByUUID :one
+SELECT SUM(air_nitrogen_dioxide) as air_nitrogen_dioxide_sum
+FROM air
+WHERE air_device_uuid = ?
+`
+
+func (q *Queries) GetSumNO2ByUUID(ctx context.Context, airDeviceUuid string) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getSumNO2ByUUID, airDeviceUuid)
+	var air_nitrogen_dioxide_sum sql.NullFloat64
+	err := row.Scan(&air_nitrogen_dioxide_sum)
+	return air_nitrogen_dioxide_sum, err
+}
+
+const getSumO3ByUUID = `-- name: GetSumO3ByUUID :one
+SELECT SUM(air_ozone) as air_ozone_sum
+FROM air
+WHERE air_device_uuid = ?
+`
+
+func (q *Queries) GetSumO3ByUUID(ctx context.Context, airDeviceUuid string) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getSumO3ByUUID, airDeviceUuid)
+	var air_ozone_sum sql.NullFloat64
+	err := row.Scan(&air_ozone_sum)
+	return air_ozone_sum, err
+}
+
+const getSumPMByUUID = `-- name: GetSumPMByUUID :one
+SELECT SUM(air_particulate_matter) as air_particulate_matter_sum
+FROM air
+WHERE air_device_uuid = ?
+`
+
+func (q *Queries) GetSumPMByUUID(ctx context.Context, airDeviceUuid string) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getSumPMByUUID, airDeviceUuid)
+	var air_particulate_matter_sum sql.NullFloat64
+	err := row.Scan(&air_particulate_matter_sum)
+	return air_particulate_matter_sum, err
+}
+
+const getSumSO2ByUUID = `-- name: GetSumSO2ByUUID :one
+SELECT SUM(air_sulfur_dioxide) as air_sulfur_dioxide_sum
+FROM air
+WHERE air_device_uuid = ?
+`
+
+func (q *Queries) GetSumSO2ByUUID(ctx context.Context, airDeviceUuid string) (sql.NullFloat64, error) {
+	row := q.db.QueryRowContext(ctx, getSumSO2ByUUID, airDeviceUuid)
+	var air_sulfur_dioxide_sum sql.NullFloat64
+	err := row.Scan(&air_sulfur_dioxide_sum)
+	return air_sulfur_dioxide_sum, err
 }
 
 const updateDeviceByUUID = `-- name: UpdateDeviceByUUID :exec
