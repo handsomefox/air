@@ -135,42 +135,42 @@ func (device *Device) emulate(quitc <-chan struct{}) {
 
 			// 1 min = 0.5mg/m3 AGQ (normal, higher = bad)
 			if data.CarbonMonoxide <= 0 {
-				data.CarbonMonoxide = 0.5
+				data.CarbonMonoxide = 0.25
 			}
 
-			min, max := -0.05, 0.05
+			min, max := -0.09, 0.09
 			data.CarbonMonoxide += min + device.rng.Float64()*(max-min)
 
 			// 1 min = 3.4ug/m3 AGQ
 			if data.NitrogenDioxide <= 0 {
-				data.NitrogenDioxide = 3.4
+				data.NitrogenDioxide = 1.3
 			}
 
-			min, max = -0.2, 0.2
+			min, max = -0.1, 0.1
 			data.NitrogenDioxide += min + device.rng.Float64()*(max-min)
 
 			// 1 min = 1.7ug/m3 / 24 AGQ
 			if data.Ozone <= 0 {
-				data.Ozone = 1.7
+				data.Ozone = 0.9
 			}
 
-			min, max = -0.1, 0.1
+			min, max = -0.07, 0.07
 			data.Ozone += min + device.rng.Float64()*(max-min)
 
 			// 1 min = 0,75ug/m3 AGQ
 			if data.ParticulateMatter <= 0 {
-				data.ParticulateMatter = 0.75
+				data.ParticulateMatter = 0.030
 			}
 
-			min, max = -0.05, 0.05
+			min, max = -0.01, 0.01
 			data.ParticulateMatter += min + device.rng.Float64()*(max-min)
 
 			// 1 min = 0.3ug/m3
 			if data.SulfurDioxide <= 0 {
-				data.SulfurDioxide = 0.4
+				data.SulfurDioxide = 0.03
 			}
 
-			min, max = -0.05, 0.05
+			min, max = -0.01, 0.01
 			data.SulfurDioxide += min + device.rng.Float64()*(max-min)
 
 			device.mu.Lock()
