@@ -1,26 +1,37 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:ui/pages/devices/devices.dart';
-import 'package:ui/pages/home/home.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:ui/pages/devices.dart';
+import 'package:ui/pages/home.dart';
 import 'package:ui/main.dart';
-import 'package:ui/pages/settings/settings.dart';
+import 'package:ui/pages/settings.dart';
+import 'package:flutter_gen/gen_l10n/app_localizations.dart';
 
-class App extends ConsumerStatefulWidget {
+class App extends StatefulWidget {
   const App({Key? key}) : super(key: key);
 
   @override
-  ConsumerState<App> createState() => _AppState();
+  State<App> createState() => _AppState();
 }
 
-class _AppState extends ConsumerState<App> {
+class _AppState extends State<App> {
   int _currentPageIndex = 0;
+
+  final List<Locale> appSupportedLocales = const [
+    Locale('en', ''), // English, no country code
+  ];
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
       debugShowCheckedModeBanner: false,
       home: Scaffold(
-        appBar: AppBar(title: const Text("Air")),
+        appBar: AppBar(title: const Text('Air')),
         bottomNavigationBar: NavigationBar(
           onDestinationSelected: (int index) {
             setState(() {
