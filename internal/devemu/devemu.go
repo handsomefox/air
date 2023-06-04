@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
+	"golang.org/x/exp/slog"
 )
 
 type AirData struct {
@@ -124,7 +124,7 @@ func (device *Device) emulate(quitc <-chan struct{}) {
 	for {
 		select {
 		case <-quitc:
-			log.Info().Msg("stopping device emulation")
+			slog.Info("Stopping device emulation")
 			return
 		default:
 			time.Sleep(1 * time.Second)

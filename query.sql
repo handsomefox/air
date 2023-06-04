@@ -70,7 +70,7 @@ INSERT INTO air (
         air_carbon_monoxide,
         air_timestamp
     )
-VALUES (?, ?, ?, ?, ?, ?, DATETIME('now'));
+VALUES (?, ?, ?, ?, ?, ?, ?);
 -- name: GetAirDataPointsByUUID :many
 SELECT air_particulate_matter,
     air_nitrogen_dioxide,
@@ -163,7 +163,17 @@ FROM air
 WHERE air_device_uuid = ?
 ORDER BY column DESC
 LIMIT 1;
-;
+-- name: GetCurrentPointByUUID :one
+SELECT air_particulate_matter,
+    air_nitrogen_dioxide,
+    air_ozone,
+    air_sulfur_dioxide,
+    air_carbon_monoxide,
+    air_timestamp
+FROM air
+WHERE air_device_uuid = ?
+ORDER BY air_timestamp DESC
+LIMIT 1;
 -- name: GetAvgAirQualityIndexByUUID :one
 SELECT AVG(air_particulate_matter) * 60 * 24 as particulate_matter_ug_m3_at_24_hours,
     AVG(air_nitrogen_dioxide) * 60 as nitrogen_dioxide_ppb_at_1_hour,

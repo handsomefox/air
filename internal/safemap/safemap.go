@@ -66,6 +66,7 @@ func (m *Map[Key, Value]) Get(key Key) (Value, bool) {
 	defer m.mu.RUnlock()
 
 	v, ok := m.data[key]
+
 	return v, ok
 }
 
@@ -81,6 +82,7 @@ func (m *Map[Key, Value]) Contains(key Key) bool {
 	defer m.mu.RUnlock()
 
 	_, ok := m.data[key]
+
 	return ok
 }
 

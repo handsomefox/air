@@ -20,7 +20,7 @@ INSERT INTO air (
         air_carbon_monoxide,
         air_timestamp
     )
-VALUES (?, ?, ?, ?, ?, ?, DATETIME('now'))
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type CreateAirDataPointByUUIDParams struct {
@@ -30,6 +30,7 @@ type CreateAirDataPointByUUIDParams struct {
 	AirOzone             float64 `json:"air_ozone"`
 	AirSulfurDioxide     float64 `json:"air_sulfur_dioxide"`
 	AirCarbonMonoxide    float64 `json:"air_carbon_monoxide"`
+	AirTimestamp         string  `json:"air_timestamp"`
 }
 
 func (q *Queries) CreateAirDataPointByUUID(ctx context.Context, arg CreateAirDataPointByUUIDParams) error {
@@ -40,6 +41,7 @@ func (q *Queries) CreateAirDataPointByUUID(ctx context.Context, arg CreateAirDat
 		arg.AirOzone,
 		arg.AirSulfurDioxide,
 		arg.AirCarbonMonoxide,
+		arg.AirTimestamp,
 	)
 	return err
 }
@@ -233,7 +235,6 @@ func (q *Queries) GetAvgAirDataPointsByUUID(ctx context.Context, airDeviceUuid s
 }
 
 const getAvgAirQualityIndexByUUID = `-- name: GetAvgAirQualityIndexByUUID :one
-;
 SELECT AVG(air_particulate_matter) * 60 * 24 as particulate_matter_ug_m3_at_24_hours,
     AVG(air_nitrogen_dioxide) * 60 as nitrogen_dioxide_ppb_at_1_hour,
     AVG(air_ozone) * 60 * 24 * 60 * 8 / 1000 as ozone_ppm_at_8_hours,
@@ -295,6 +296,42 @@ func (q *Queries) GetCurrentAirQualityIndexByUUID(ctx context.Context, airDevice
 		&i.OzonePpmAt8Hours,
 		&i.SulfurDioxidePpbAt1Hour,
 		&i.CarbonMonoxidePpmAt8Hours,
+		&i.AirTimestamp,
+	)
+	return i, err
+}
+
+const getCurrentPointByUUID = `-- name: GetCurrentPointByUUID :one
+SELECT air_particulate_matter,
+    air_nitrogen_dioxide,
+    air_ozone,
+    air_sulfur_dioxide,
+    air_carbon_monoxide,
+    air_timestamp
+FROM air
+WHERE air_device_uuid = ?
+ORDER BY air_timestamp DESC
+LIMIT 1
+`
+
+type GetCurrentPointByUUIDRow struct {
+	AirParticulateMatter float64 `json:"air_particulate_matter"`
+	AirNitrogenDioxide   float64 `json:"air_nitrogen_dioxide"`
+	AirOzone             float64 `json:"air_ozone"`
+	AirSulfurDioxide     float64 `json:"air_sulfur_dioxide"`
+	AirCarbonMonoxide    float64 `json:"air_carbon_monoxide"`
+	AirTimestamp         string  `json:"air_timestamp"`
+}
+
+func (q *Queries) GetCurrentPointByUUID(ctx context.Context, airDeviceUuid string) (GetCurrentPointByUUIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getCurrentPointByUUID, airDeviceUuid)
+	var i GetCurrentPointByUUIDRow
+	err := row.Scan(
+		&i.AirParticulateMatter,
+		&i.AirNitrogenDioxide,
+		&i.AirOzone,
+		&i.AirSulfurDioxide,
+		&i.AirCarbonMonoxide,
 		&i.AirTimestamp,
 	)
 	return i, err

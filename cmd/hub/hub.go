@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -20,14 +19,9 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	_ "github.com/mattn/go-sqlite3"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/exp/slices"
-	"golang.org/x/net/websocket"
+	"golang.org/x/exp/slog"
 )
-
-//go:embed "schema.sql"
-var ddl string
 
 var (
 	ErrNoDB                 = errors.New("server: no db provided")
@@ -37,16 +31,24 @@ var (
 	ErrUnknownHandshakeType = errors.New("server: unknown handshake type provided")
 )
 
+//go:embed "schema.sql"
+var ddl string
+
 const (
 	DeviceTimeout            = time.Second * 30
 	DeviceTimeoutCheckPeriod = time.Second * 15
 )
 
 func main() {
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr}).Level(zerolog.DebugLevel)
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+		AddSource: false,
+		Level:     slog.LevelDebug,
+	}))
+
+	slog.SetDefault(logger)
 
 	if err := run(); err != nil {
-		log.Err(err).Send()
+		slog.Error("Failed to run the application", "err", err)
 		os.Exit(1)
 	}
 }
@@ -60,7 +62,7 @@ func run() error {
 
 	ctx := context.Background()
 	if _, err := db.ExecContext(ctx, ddl); err != nil {
-		log.Err(err).Send()
+		slog.Error("Failed to create the database schema", "err", err)
 	}
 
 	if err := db.Ping(); err != nil {
@@ -70,6 +72,7 @@ func run() error {
 	s := NewServer(db)
 
 	e := echo.New()
+
 	e.HideBanner = true
 
 	e.Use(middleware.Logger(), middleware.Recover())
@@ -78,7 +81,9 @@ func run() error {
 	g := e.Group("/api/hub")
 
 	// Data fetching endpoints.
-	g.GET("/device/data", s.GetDeviceAirDataPoints)
+	g.GET("/device/points", s.GetDeviceAirDataPoints)
+	g.GET("/device/total_status", s.GetLiveStatus)
+	g.GET("/device/status", s.GetLiveStatusByUUID)
 
 	// Maybe a websocket endpoint to listen to latest updates.
 
@@ -88,8 +93,6 @@ func run() error {
 	g.GET("/device", s.GetDeviceByUUID)
 	g.POST("/device", s.UpdateDeviceByUUID)
 	g.DELETE("/device", s.DeleteDeviceByUUID)
-
-	g.GET("/device/live", s.GetLiveStatus)
 
 	// Devices ping this endpoint.
 	e.POST("/api/discover", s.HandleDiscover)
@@ -102,7 +105,6 @@ type Server struct {
 	queries *database.Queries
 
 	deviceClients safemap.Map[string, DeviceClient]
-	wsConns       safemap.Map[*websocket.Conn, struct{}]
 }
 
 type DeviceClient struct {
@@ -216,7 +218,11 @@ func (s *Server) GetAllDevices(c echo.Context) error {
 	for _, v := range clients {
 		id, err := v.client.GetDeviceUUID(c.Request().Context())
 		if err != nil {
-			log.Err(err).Send()
+			slog.Error("Failed to get a device by UUID",
+				"err", err,
+				"device_uuid", id,
+			)
+
 			continue
 		}
 
@@ -248,7 +254,11 @@ func (s *Server) GetConnectedDevices(c echo.Context) error {
 	for _, v := range clients {
 		id, err := v.client.GetDeviceUUID(c.Request().Context())
 		if err != nil {
-			log.Err(err).Send()
+			slog.Error("Failed to get a device by UUID",
+				"err", err,
+				"device_uuid", id,
+			)
+
 			continue
 		}
 
@@ -260,7 +270,11 @@ func (s *Server) GetConnectedDevices(c echo.Context) error {
 	for _, id := range uuids {
 		dev, err := s.queries.GetDeviceByUUID(c.Request().Context(), id)
 		if err != nil {
-			log.Err(err).Send()
+			slog.Error("Failed to get a device by UUID",
+				"err", err,
+				"device_uuid", id,
+			)
+
 			continue
 		}
 
@@ -325,25 +339,31 @@ func (s *Server) DeleteDeviceByUUID(c echo.Context) error {
 }
 
 func (s *Server) GetLiveStatus(c echo.Context) error {
-	websocket.Handler(func(ws *websocket.Conn) {
-		defer ws.Close()
-		for {
-			b, err := json.Marshal(s.getConnectedStatuses(ws.Request().Context()))
-			if err != nil {
-				log.Err(err).Msg("failed to marshal device statuses")
-				return
-			}
+	return c.JSON(http.StatusOK, s.getConnectedStatuses(c.Request().Context()))
+}
 
-			if err := websocket.Message.Send(ws, b); err != nil {
-				log.Err(err).Send()
-				break
-			}
+func (s *Server) GetLiveStatusByUUID(c echo.Context) error {
+	id := c.QueryParam("uuid")
+	if id == "" {
+		return ErrEmptyUUID
+	}
 
-			time.Sleep(2 * time.Second)
-		}
-	}).ServeHTTP(c.Response(), c.Request())
+	dev, err := s.queries.GetDeviceByUUID(c.Request().Context(), id)
+	if err != nil {
+		return err
+	}
 
-	return nil
+	point, err := s.queries.GetCurrentPointByUUID(c.Request().Context(), dev.DeviceUuid)
+	if err != nil {
+		slog.Error("Failed to get the latest data point by UUID",
+			"err", err,
+			"device_uuid", id,
+		)
+
+		return err
+	}
+
+	return c.JSON(http.StatusOK, point)
 }
 
 func (s *Server) HandleDiscover(c echo.Context) error {
@@ -354,10 +374,11 @@ func (s *Server) HandleDiscover(c echo.Context) error {
 
 	port := v["device_port"]
 
-	log.Info().Str("port", v["device_port"]).Msg("adding device")
-
 	if !s.deviceClients.Contains(port) {
 		s.deviceClients.Set(port, DeviceClient{lastPinged: time.Now(), client: client.NewClient(port)})
+		slog.Info("Adding a device to list",
+			"port", port,
+		)
 	} else {
 		s.deviceClients.Set(port, DeviceClient{lastPinged: time.Now(), client: s.deviceClients.GetUnchecked(port).client})
 	}
@@ -387,7 +408,10 @@ func (s *Server) queryDevices(ctx context.Context) {
 func (s *Server) queryDevice(ctx context.Context, c DeviceClient, port string) {
 	msg, err := c.client.GetDeviceStatusMessage(ctx)
 	if err != nil {
-		log.Err(err).Msg("failed to get device status")
+		slog.Error("Failed to get device status",
+			"err", err,
+			"port", port,
+		)
 		s.deleteDevice(port)
 
 		return
@@ -395,7 +419,9 @@ func (s *Server) queryDevice(ctx context.Context, c DeviceClient, port string) {
 
 	_, err = s.queries.GetDeviceByUUID(ctx, msg.DeviceUUID)
 	if err != nil {
-		log.Info().Msg("creating the device, since it doesn't exist")
+		slog.Info("Creating a new device",
+			"device_uuid", msg.DeviceUUID,
+		)
 
 		_, err = s.queries.CreateDevice(ctx, database.CreateDeviceParams{
 			DeviceUuid:     msg.DeviceUUID,
@@ -404,23 +430,35 @@ func (s *Server) queryDevice(ctx context.Context, c DeviceClient, port string) {
 		})
 
 		if err != nil {
-			log.Err(err).Msg("failed to create device")
+			slog.Error("Failed to create the device",
+				"err", err,
+			)
 		}
 	}
 
-	log.Info().Any("device_data", msg).Send()
-
-	err = s.queries.CreateAirDataPointByUUID(ctx, database.CreateAirDataPointByUUIDParams{
+	now := time.Now()
+	point := database.CreateAirDataPointByUUIDParams{
 		AirDeviceUuid:        msg.DeviceUUID,
 		AirParticulateMatter: msg.DeviceAirData.ParticulateMatter,
 		AirNitrogenDioxide:   msg.DeviceAirData.NitrogenDioxide,
 		AirOzone:             msg.DeviceAirData.Ozone,
 		AirSulfurDioxide:     msg.DeviceAirData.SulfurDioxide,
 		AirCarbonMonoxide:    msg.DeviceAirData.CarbonMonoxide,
-	})
+		AirTimestamp:         time.Now().Format(time.RFC3339),
+	}
+
+	err = s.queries.CreateAirDataPointByUUID(ctx, point)
 
 	if err != nil {
-		log.Err(err).Msg("failed to save device data point")
+		slog.Error("Failed to save device data point",
+			"err", err,
+		)
+	} else {
+		slog.Debug("Created device data point",
+			"point", point,
+			"device_uuid", msg.DeviceUUID,
+			"time", now,
+		)
 	}
 }
 
@@ -441,7 +479,10 @@ func (s *Server) getConnectedStatuses(ctx context.Context) []*devemu.AirStatusMe
 
 			s, err := c.Value.client.GetDeviceStatusMessage(ctx)
 			if err != nil {
-				log.Err(err).Send()
+				slog.Error("Failed to get device status message",
+					"err", err,
+				)
+
 				return
 			}
 
@@ -462,6 +503,8 @@ func (s *Server) getConnectedStatuses(ctx context.Context) []*devemu.AirStatusMe
 }
 
 func (s *Server) deleteDevice(port string) {
-	log.Info().Str("port", port).Msg("removing device")
+	slog.Info("Removing a device",
+		"port", port,
+	)
 	s.deviceClients.Delete(port)
 }

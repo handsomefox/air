@@ -13,15 +13,19 @@ import (
 	"github.com/handsomefox/air/internal/devemu"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
+	"golang.org/x/exp/slog"
 )
 
 func main() {
-	log.Logger = log.Output(zerolog.ConsoleWriter{Out: os.Stderr}).Level(zerolog.DebugLevel)
+	logger := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+		AddSource: false,
+		Level:     slog.LevelDebug,
+	}))
+
+	slog.SetDefault(logger)
 
 	if err := run(); err != nil {
-		log.Err(err).Send()
+		slog.Error("Failed to run the application", "err", err)
 		os.Exit(1)
 	}
 }
@@ -35,7 +39,11 @@ func run() error {
 		return err
 	}
 
-	log.Info().Msg("created device")
+	slog.Info("Created a device",
+		"device_configuration", device.LoadConfiguration(),
+		"device_air_data", device.AirData(),
+		"device_uuid", device.UUID(),
+	)
 
 	errc := make(chan error, 1)
 	defer close(errc)
@@ -43,20 +51,27 @@ func run() error {
 	e := echo.New()
 	e.HideBanner = true
 
-	e.Use(middleware.Logger(), middleware.Recover())
+	e.Use(middleware.Recover())
 
 	// Endpoints
 	g := e.Group("/api/dev")
 	g.GET("/status", GetDeviceAirStatus(device))
 	g.GET("/uuid", GetDeviceUUID(device))
 
-	log.Info().Msg("starting server")
-
 	go func() { errc <- e.Start(":") }()
 
 	time.Sleep(1 * time.Second)
 
-	port := fmt.Sprint(e.Listener.Addr().(*net.TCPAddr).Port)
+	tcpAddr, ok := e.Listener.Addr().(*net.TCPAddr)
+	if !ok {
+		panic("failed to get the *net.TCPAddr")
+	}
+
+	port := fmt.Sprint(tcpAddr.Port)
+
+	slog.Info("Starting the server",
+		"port", port,
+	)
 
 	go notifyPorts(port)
 
@@ -76,7 +91,9 @@ func run() error {
 			return err
 		}
 
-		log.Info().Str("signal", sig.String()).Msg("saved last configuration, terminating")
+		slog.Info("Saved the last configuration, terminating...",
+			"signal", sig.String(),
+		)
 
 		return nil
 	}
@@ -105,20 +122,29 @@ func notifyPorts(devicePort string) {
 func ping(devicePort, hubPort string) {
 	b, err := json.Marshal(map[string]string{"device_port": devicePort})
 	if err != nil {
-		log.Err(err).Send()
+		slog.Error("Failed to endecode the device port",
+			"err", err,
+			"device_port", devicePort,
+		)
+
 		return
 	}
 
 	resp, err := http.Post("http://localhost:"+hubPort+"/api/discover",
 		"application/json; charset=utf-8", bytes.NewBuffer(b))
 	if err != nil {
-		log.Err(err).Send()
+		slog.Error("Failed to send the device port",
+			"err", err,
+		)
+
+		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Error().
-			Int("status_code", resp.StatusCode).
-			Msg("unexpected response status code")
+		slog.Error("Unexpected response status code",
+			"want", http.StatusOK,
+			"got", resp.StatusCode,
+		)
 	}
 }
