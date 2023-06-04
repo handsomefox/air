@@ -11,8 +11,8 @@ Air is a system consisting of three main components:
 Current progress
 
 - [x] Device code
-- [ ] Hub code
-- [ ] Automatic handshake between devices and the hub
+- [x] Hub code
+- [x] Automatic handshake between devices and the hub
 - [ ] Authentication
 - [ ] Device - Admin panel (?)
 - [ ] Hub - Admin panel: Configuration, Auth Token Generation, Password management, See Connected Devices, Configure connected devices, etc.
